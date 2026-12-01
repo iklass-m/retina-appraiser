@@ -1113,5 +1113,5 @@ function renderPending(){
   addEventListener("resize",()=>{if(document.body.classList.contains("split")||document.body.classList.contains("msplit"))setTopH()});
   syncNow();
   renderPending();
-  if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
+  if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r=>r.update()).catch(()=>{});
 })();
