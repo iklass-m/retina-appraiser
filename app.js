@@ -253,6 +253,9 @@ const PRESETS={
   imaging:["Imaging & AI",'(("optical coherence tomography"[tiab] OR "OCT angiography"[tiab] OR OCTA[tiab] OR "deep learning"[tiab] OR "artificial intelligence"[tiab] OR autofluorescence[tiab]) AND (retinal[tiab] OR macular[tiab] OR retina[tiab]))'],
   drugs:["Systemic drugs & the eye",'((semaglutide[tiab] OR "GLP-1"[tiab] OR SGLT2[tiab] OR hydroxychloroquine[tiab] OR pentosan[tiab] OR "checkpoint inhibitor"[tiab] OR "MEK inhibitor"[tiab]) AND (retinopathy[tiab] OR macular[tiab] OR uveitis[tiab] OR retinal[tiab]))']
 };
+/* glaucoma and optic-nerve papers mention "retinal"/"macular" (RNFL, GCIPL) in abstracts and even titles; keep them out of the retina feeds, but keep neovascular glaucoma */
+const NOT_RETINA=' NOT ((glaucoma[ti] OR glaucomatous[ti] OR "ocular hypertension"[ti] OR "ocular hypertensive"[ti] OR "optic neuropathy"[ti] OR "optic disc"[ti] OR "optic nerve head"[ti]) NOT "neovascular glaucoma"[ti])';
+const EXCLUDE_GLAUCOMA=new Set(["retina","imaging"]);
 const TYPES={
   trial:'(Randomized Controlled Trial[pt] OR Clinical Trial[pt])',
   review:'(Meta-Analysis[pt] OR Systematic Review[pt])',
@@ -266,7 +269,9 @@ const NOISE_TYPES=/^(Letter|Comment|Editorial|Published Erratum|Retraction|News|
 
 let preset="retina",searched=false,results=[],resTotal=0,resStart=0,lastQuery="",isIdLookup=false;
 const busy={};
-for(const[k,[label]]of Object.entries(PRESETS))$("#presets").append(el("button",{class:"chip",type:"button","data-k":k,"aria-pressed":String(k===preset),onclick:()=>{preset=k;$("#fq").value="";$("#fsort").value="pub_date";if(!$("#fdate").value)$("#fdate").value="30";$("#fjournals").checked=true;markPresets();runSearch()}},label));
+for(const[k,[label]]of Object.entries(PRESETS))$("#presets").append(el("button",{class:"chip",type:"button","data-k":k,"aria-pressed":String(k===preset),onclick:()=>{if(preset===k&&!$("#fq").value.trim()){preset="";markPresets();clearSearch();return}preset=k;$("#fq").value="";$("#fsort").value="pub_date";if(!$("#fdate").value)$("#fdate").value="30";$("#fjournals").checked=true;markPresets();runSearch()}},label));
+/* tapping the highlighted topic again unselects it */
+function clearSearch(){searched=false;results=[];resTotal=0;resStart=0;lastQuery="";$("#fcount").textContent="";$("#morewrap").hidden=true;saveState();renderResults()}
 function markPresets(){for(const b of $("#presets").children)b.setAttribute("aria-pressed",String(b.dataset.k===preset&&!$("#fq").value.trim()))}
 $("#findform").onsubmit=e=>{e.preventDefault();if($("#fq").value.trim()){preset="";$("#fdate").value="";$("#fsort").value="relevance";$("#fjournals").checked=false}markPresets();runSearch()};
 for(const id of ["#ftype","#fdate","#fjournals","#fsort"])$(id).onchange=()=>runSearch();
@@ -279,7 +284,7 @@ function idQuery(text){const t=text.trim();
 function buildQuery(){
   const idq=idQuery($("#fq").value);isIdLookup=!!idq;if(idq)return idq;
   const free=$("#fq").value.trim();
-  const parts=[free?`(${free})`:PRESETS[preset||"retina"][1]];
+  const parts=[free?`(${free})`:"("+PRESETS[preset][1]+(EXCLUDE_GLAUCOMA.has(preset)?NOT_RETINA:"")+")"];
   const t=$("#ftype").value;if(t)parts.push(TYPES[t]);
   if($("#fjournals").checked)parts.push(JOURNALS);
   return parts.join(" AND ")+NOISE;
@@ -289,6 +294,7 @@ async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error("HTTP 
 async function getText(u){const r=await fetch(u);if(!r.ok)throw new Error("HTTP "+r.status);return r.text()}
 
 async function runSearch(more=false){
+  if(!preset&&!$("#fq").value.trim()){clearSearch();return}
   searched=true;
   const q=buildQuery();saveState();
   if(!more){resStart=0;results=[];lastQuery=q;renderResults(true)}
