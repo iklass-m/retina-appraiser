@@ -256,6 +256,10 @@ const PRESETS={
 /* glaucoma and optic-nerve papers mention "retinal"/"macular" (RNFL, GCIPL) in abstracts and even titles; keep them out of the retina feeds, but keep neovascular glaucoma */
 const NOT_RETINA=' NOT ((glaucoma[ti] OR glaucomatous[ti] OR "ocular hypertension"[ti] OR "ocular hypertensive"[ti] OR "optic neuropathy"[ti] OR "optic disc"[ti] OR "optic nerve head"[ti]) NOT "neovascular glaucoma"[ti])';
 const EXCLUDE_GLAUCOMA=new Set(["retina","imaging"]);
+/* uveitis has its own topic and tab, so keep it out of the general retina feed */
+const NOT_UVEITIS=' NOT (uveitis[ti] OR uveitic[ti] OR scleritis[ti] OR choroiditis[ti] OR chorioretinitis[ti] OR retinochoroiditis[ti] OR "retinal necrosis"[ti] OR "retinal vasculitis"[ti] OR "Behcet"[ti] OR "Vogt-Koyanagi"[ti] OR birdshot[ti] OR "white dot"[ti] OR toxoplasm*[ti] OR "ocular inflammation"[ti] OR "ocular tuberculosis"[ti] OR "ocular syphilis"[ti] OR "Ocul Immunol Inflamm"[ta])';
+/* front-of-eye papers that only mention the retina in passing; kept if the title is about the retina (e.g. cataract surgery in diabetic retinopathy) */
+const NOT_ANTERIOR=' NOT ((cataract[ti] OR phacoemulsification[ti] OR cornea[ti] OR corneal[ti] OR keratoconus[ti] OR keratitis[ti] OR "dry eye"[ti] OR conjunctivitis[ti] OR refractive[ti] OR strabismus[ti] OR amblyopia[ti]) NOT (retina[ti] OR retinal[ti] OR macular[ti] OR retinopathy[ti] OR choroidal[ti] OR vitreoretinal[ti]))';
 const TYPES={
   trial:'(Randomized Controlled Trial[pt] OR Clinical Trial[pt])',
   review:'(Meta-Analysis[pt] OR Systematic Review[pt])',
@@ -284,7 +288,7 @@ function idQuery(text){const t=text.trim();
 function buildQuery(){
   const idq=idQuery($("#fq").value);isIdLookup=!!idq;if(idq)return idq;
   const free=$("#fq").value.trim();
-  const parts=[free?`(${free})`:"("+PRESETS[preset][1]+(EXCLUDE_GLAUCOMA.has(preset)?NOT_RETINA:"")+")"];
+  const parts=[free?`(${free})`:"("+PRESETS[preset][1]+(EXCLUDE_GLAUCOMA.has(preset)?NOT_RETINA:"")+(preset==="retina"?NOT_UVEITIS+NOT_ANTERIOR:"")+")"];
   const t=$("#ftype").value;if(t)parts.push(TYPES[t]);
   if($("#fjournals").checked)parts.push(JOURNALS);
   return parts.join(" AND ")+NOISE;
