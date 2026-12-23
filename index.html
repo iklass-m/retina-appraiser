@@ -98,6 +98,13 @@ main .wrap{padding-block:16px 48px}
 .topic{background:var(--rust-soft);color:var(--rust)}
 .free,.done{background:var(--good-soft);color:var(--good)}
 .star{color:var(--rust)}
+.pill.retracted{background:var(--bad);color:var(--sheet)}
+.pill.concern{background:var(--warn);color:var(--sheet)}
+.notice{border:2px solid var(--bad);border-radius:8px;background:var(--bad-soft);color:var(--ink);padding:10px 12px;margin:8px 0;font:500 .95rem/1.45 var(--ui)}
+.notice b{color:var(--bad)}
+.notice.concern{border-color:var(--warn);background:var(--warn-soft)}
+.notice.concern b{color:var(--warn)}
+.notice a{color:inherit;text-decoration:underline}
 
 .empty{background:var(--sheet);border:1px dashed var(--rule);border-radius:10px;padding:22px;text-align:center;color:var(--muted)}
 .empty h3{font:600 1.25rem var(--display);color:var(--navy);margin:0 0 6px}
@@ -405,6 +412,6 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
 
 </div></main>
 
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

@@ -93,7 +93,7 @@ function renderList(){
   $("#count").textContent=`${rows.length} paper${rows.length===1?"":"s"}`+(mine?" appraised by you or your AI"+(drafts.length?` · ${drafts.length} in progress`:""):"");
   if(!rows.length){list.append(el("div",{class:"empty"},el("h3",{text:mine?(drafts.length?"Nothing finished yet":"You haven't appraised a paper yet"):lv==="uveitis"?"No uveitis papers yet":lv==="starred"?"No starred papers yet":papers.length?"Nothing matches":"Your library is empty"}),el("p",{text:mine?"Papers you appraise yourself, with Gemini, or bring in from Claude are kept here. Start from the Find tab.":lv==="starred"?"Tap ☆ Star on any appraisal to keep it here.":papers.length&&(q||vfilter||tp)?"Clear the search or filters.":"Find a paper and tap AI appraise or Appraise myself."})));return}
   for(const p of rows)list.append(el("div",{class:"card"+(p.read?"":" unread")+(p.id===openId&&view==="detail"?" sel":""),"data-id":p.id,role:"button",tabindex:"0",onclick:()=>openPaper(p.id),onkeydown:e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openPaper(p.id)}}},levelSeal(p),el("div",{class:"body"},
-    el("div",{class:"row"},p.topic?el("span",{class:"pill topic",text:p.topic}):null,verdictPill(p)),
+    el("div",{class:"row"},noticePill(p),p.topic?el("span",{class:"pill topic",text:p.topic}):null,verdictPill(p)),
     el("h3",{text:p.title||"Untitled"}),el("div",{class:"meta",text:[p.authors,p.journal,p.year].filter(Boolean).join(" · ")}),
     mine?el("div",{class:"meta",text:"Appraised by "+(ENGINE[p.engine]||"you")+" · "+new Date(stamp(p)).toLocaleDateString("en-GB")}):null,
     p.bottomLine?el("p",{class:"bl",text:p.bottomLine}):null),starButton(p,renderList)));
@@ -103,6 +103,29 @@ function starButton(p,after){
   const b=el("button",{class:"starbtn",type:"button","aria-pressed":String(!!p.starred),"aria-label":p.starred?"Remove star":"Star this paper",title:p.starred?"Starred — tap to remove":"Star this paper"},p.starred?"★":"☆");
   b.onclick=async e=>{e.stopPropagation();await patch(p.id,{starred:!p.starred});toast(p.starred?"Starred — find it in the Starred tab":"Star removed");if(after)after();else{b.textContent=p.starred?"★":"☆";b.setAttribute("aria-pressed",String(!!p.starred))}};
   return b;
+}
+
+/* ---------- retraction notices ----------
+   PubMed marks a withdrawn paper "Retracted Publication" and links any expression of concern. Kept by PMID on this device,
+   so the warning shows wherever the paper appears, whichever way it was appraised. */
+const NOTICE={
+  retracted:["Retracted","Retracted paper.","It has been withdrawn. Do not use its findings for patient care."],
+  concern:["Expression of concern","Expression of concern.","The journal has warned readers about this paper. Read the notice before relying on it."]};
+function noticeOf(p){if(arr(p.pubTypes).includes("Retracted Publication"))return"retracted";return(p.pmid&&store.get("notices",{})[p.pmid])||""}
+function recordNotices(found){const m={...store.get("notices",{})};let changed=false;
+  for(const[pmid,k]of Object.entries(found)){if(k?m[pmid]!==k:pmid in m){changed=true;if(k)m[pmid]=k;else delete m[pmid]}}
+  if(changed)store.set("notices",m);return changed}
+function noticePill(p){const k=noticeOf(p);return k?el("span",{class:"pill "+k,text:NOTICE[k][0]}):null}
+function noticeBox(p){const k=noticeOf(p);return k?el("div",{class:"notice "+k,role:"alert"},el("b",{text:NOTICE[k][1]})," "+NOTICE[k][2]+" ",p.pmid?el("a",{href:pubmedURL(p.pmid),target:"_blank",rel:"noopener",text:"See the notice on PubMed"}):null):null}
+/* a paper can be retracted after it was saved: re-check the library with PubMed once a week */
+async function checkLibraryNotices(){
+  if(!navigator.onLine||Date.now()-store.get("noticesAt",0)<7*864e5)return;
+  const ids=[...new Set(papers.map(p=>String(p.pmid||"")).filter(x=>/^\d+$/.test(x)))];
+  try{const before=JSON.stringify(store.get("notices",{}));
+    for(let i=0;i<ids.length;i+=100)await fetchArticles(ids.slice(i,i+100));
+    store.set("noticesAt",Date.now());
+    if(JSON.stringify(store.get("notices",{}))!==before){renderList();if(view==="detail"&&openId&&!$("#v-detail .notice")){const p=papers.find(x=>x.id===openId),b=p&&noticeBox(p);if(b)$("#v-detail .sheet h2")?.after(b)}}
+  }catch{}
 }
 
 /* ---------- appraisal sheet ---------- */
@@ -129,6 +152,7 @@ function openPaper(id){
     el("article",{class:"sheet"},
       el("div",{class:"row"},p.topic?el("span",{class:"pill topic",text:p.topic}):null,verdictPill(p),p.source?el("span",{class:"pill type",text:"from "+p.source}):null),
       el("h2",{text:p.title}),
+      noticeBox(p),
       el("div",{class:"cite"},[p.authors,p.journal,p.year].filter(Boolean).join(" · ")," ",links(p)),
       p.bottomLine?el("div",{class:"bottomline",text:p.bottomLine}):null,
       sec("Evidence level",el("div",{class:"evid"},levelSeal(p),el("div",{},
@@ -176,6 +200,7 @@ function appraisalText(p,md){
   para([p.authors,p.journal,p.year].filter(Boolean).join(" · ")+(p.pmid?" · PMID "+p.pmid:"")+(p.doi?" · doi:"+p.doi:""));
   const ls=[p.pmid&&link("PubMed",pubmedURL(p.pmid)),p.pmc&&link("Free full text (PMC)",pmcURL(p.pmc)),p.doi&&link("Journal",`https://doi.org/${p.doi}`)].filter(Boolean);
   if(ls.length)out.push(...(md?[ls.join(" · ")]:ls));
+  const nk=noticeOf(p);if(nk)para(bold(NOTICE[nk][1].toUpperCase())+" "+NOTICE[nk][2]);
   h("At a glance");
   li(bold("Does this change my practice?")+" "+(VERDICTS[p.verdict]||"No verdict yet"));
   li(bold("Evidence level:")+" "+`Oxford CEBM ${l} — ${LEVELS[l]||"unclassified"}`);
@@ -261,8 +286,9 @@ const NOT_UVEITIS=' NOT (uveitis[ti] OR uveitic[ti] OR scleritis[ti] OR choroidi
 /* front-of-eye papers that only mention the retina in passing; kept if the title is about the retina (e.g. cataract surgery in diabetic retinopathy) */
 const NOT_ANTERIOR=' NOT ((cataract[ti] OR phacoemulsification[ti] OR cornea[ti] OR corneal[ti] OR keratoconus[ti] OR keratitis[ti] OR "dry eye"[ti] OR conjunctivitis[ti] OR refractive[ti] OR strabismus[ti] OR amblyopia[ti]) NOT (retina[ti] OR retinal[ti] OR macular[ti] OR retinopathy[ti] OR choroidal[ti] OR vitreoretinal[ti]))';
 const TYPES={
-  trial:'(Randomized Controlled Trial[pt] OR Clinical Trial[pt])',
-  review:'(Meta-Analysis[pt] OR Systematic Review[pt])',
+  /* PubMed's own labels arrive weeks after a paper does, so titles (and "randomly assigned" in abstracts) count too */
+  trial:'(Randomized Controlled Trial[pt] OR Clinical Trial[pt] OR ((randomized[ti] OR randomised[ti] OR "clinical trial"[ti] OR "phase 1"[ti] OR "phase 2"[ti] OR "phase 3"[ti] OR "phase 4"[ti] OR "phase I"[ti] OR "phase II"[ti] OR "phase III"[ti] OR "phase IV"[ti] OR "randomly assigned"[tiab] OR "were randomized"[tiab] OR "were randomised"[tiab]) NOT ("systematic review"[ti] OR "meta-analysis"[ti] OR "metaanalysis"[ti] OR mendelian[ti] OR mice[ti] OR rats[ti])))',
+  review:'(Meta-Analysis[pt] OR Systematic Review[pt] OR "systematic review"[ti] OR "meta-analysis"[ti] OR "metaanalysis"[ti])',
   obs:'(Observational Study[pt] OR Cohort Studies[mh] OR cohort[tiab] OR "real-world"[tiab] OR registry[tiab] OR retrospective[tiab])',
   diag:'(Sensitivity and Specificity[mh] OR "diagnostic accuracy"[tiab] OR "area under the curve"[tiab])',
   case:'(Case Reports[pt] OR "case series"[tiab])'
@@ -322,7 +348,7 @@ async function runSearch(more=false){
 async function fetchArticles(ids){
   const xml=await getText(EU+"efetch.fcgi?db=pubmed&retmode=xml&tool=retina-appraiser&id="+ids.join(","));
   const doc=new DOMParser().parseFromString(xml,"text/xml");
-  const byId={};
+  const byId={},notices={};
   for(const a of doc.querySelectorAll("PubmedArticle")){
     const tx=(sel,root=a)=>root.querySelector(sel)?.textContent?.trim()||"";
     const pmid=tx("MedlineCitation > PMID");
@@ -331,6 +357,8 @@ async function fetchArticles(ids){
     const idOf=t=>a.querySelector(`PubmedData ArticleIdList ArticleId[IdType="${t}"]`)?.textContent?.trim()||"";
     const year=tx("Article Journal PubDate Year")||(tx("Article Journal PubDate MedlineDate").match(/\d{4}/)||[""])[0]||tx("ArticleDate Year");
     const month=tx("Article Journal PubDate Month");
+    const refs=[...a.querySelectorAll("CommentsCorrectionsList > CommentsCorrections")].map(n=>n.getAttribute("RefType"));
+    notices[pmid]=refs.includes("RetractionIn")||[...a.querySelectorAll("PublicationTypeList > PublicationType")].some(n=>n.textContent.trim()==="Retracted Publication")?"retracted":refs.includes("ExpressionOfConcernIn")?"concern":"";
     byId[pmid]={pmid,pmc:idOf("pmc"),doi:idOf("doi"),title:tx("ArticleTitle"),journal:tx("Journal > Title"),journalAbbr:tx("Journal > ISOAbbreviation"),year,month,
       authors,authorShort:authors.length?authors[0]+(authors.length>1?" et al.":""):"",
       abstract:parts.map(p=>(p.label?p.label+": ":"")+p.text).join("\n\n"),abstractParts:parts,
@@ -338,6 +366,7 @@ async function fetchArticles(ids){
       mesh:[...a.querySelectorAll("MeshHeading > DescriptorName")].map(n=>n.textContent.trim()),
       keywords:[...a.querySelectorAll("KeywordList > Keyword")].map(n=>n.textContent.trim())};
   }
+  recordNotices(notices);
   return ids.map(id=>byId[id]).filter(Boolean);
 }
 /* Europe PMC full text (open-access papers only) */
@@ -362,7 +391,13 @@ async function fetchFullText(a){
 }
 
 function pubDate(a){return [a.month,a.year].filter(Boolean).join(" ")}
-function shownType(a){const t=a.pubTypes.filter(x=>!/^(Journal Article|English Abstract|Research Support|Multicenter Study|Comparative Study)/.test(x));return t[0]||"Original study"}
+/* PubMed adds trial / review labels weeks late, so a new paper's own title is used until then */
+const REVIEW_TITLE=/systematic review|meta-?analy/i,TRIAL_TITLE=/\brandomi[sz]ed\b|\bclinical trial\b|\bphase (?:[1-4]|I{1,3}|IV)(?:[ab]|\/[1-4]|\/I{1,3})?\b/i,NOT_TRIAL_TITLE=/non-?randomi[sz]ed|mendelian|protocol/i;
+function shownType(a){
+  if(!a.pubTypes.some(t=>/Meta-Analysis|Systematic Review|Trial|Case Reports/.test(t))){const t=a.title||"";
+    if(REVIEW_TITLE.test(t))return/meta-?analy/i.test(t)?"Meta-analysis":"Systematic review";
+    if(TRIAL_TITLE.test(t)&&!NOT_TRIAL_TITLE.test(t))return"Trial"}
+  const t=a.pubTypes.filter(x=>!/^(Retracted Publication|Journal Article|English Abstract|Research Support|Multicenter Study|Comparative Study)/.test(x));return t[0]||"Original study"}
 function renderResults(loading){
   const box=$("#results");box.replaceChildren();
   if(loading){box.append(el("div",{class:"empty"},el("h3",{text:"Searching PubMed…"})));return}
@@ -379,8 +414,8 @@ function renderResults(loading){
     act.append(el("a",{class:"linkbtn",href:"https://pubmed.ncbi.nlm.nih.gov/"+a.pmid+"/",target:"_blank",rel:"noopener",text:"PubMed"}));
     if(a.pmc)act.append(el("a",{class:"linkbtn",href:"https://pmc.ncbi.nlm.nih.gov/articles/"+a.pmc+"/",target:"_blank",rel:"noopener",text:"Full text"}));
     box.append(el("article",{class:"res"},
-      el("div",{class:"row"},el("span",{class:"pill type",text:shownType(a)}),a.pmc?el("span",{class:"pill free",text:"free full text"}):null),
-      el("h3",{text:a.title||"Untitled"}),
+      el("div",{class:"row"},noticePill(a),el("span",{class:"pill type",text:shownType(a)}),a.pmc?el("span",{class:"pill free",text:"free full text"}):null),
+      el("h3",{text:a.title||"Untitled"}),noticeBox(a),
       el("div",{class:"meta",text:[a.authorShort,a.journalAbbr||a.journal,pubDate(a)].filter(Boolean).join(" · ")}),
       abs,a.abstract?el("button",{class:"linkbtn",type:"button",onclick:e=>{abs.classList.toggle("open");e.target.textContent=abs.classList.contains("open")?"Less":"Read abstract"}},"Read abstract"):null,act,
       errs[a.pmid]?el("p",{class:"err",role:"alert",text:errs[a.pmid]}):null));
@@ -497,7 +532,7 @@ Reply with ONLY one JSON object of this exact shape:
 "verdict":"change|support|know|notready|low","verdictWhy":"one or two sentences answering: does this change my practice, and why (validity, size of effect, applicability)?"}`;
 
 async function aiAppraise({article,body,source,images,onProgress}){
-  const meta=article?`PubMed record: PMID ${article.pmid}${article.pmc?", "+article.pmc:""}; journal ${article.journal}; published ${pubDate(article)}; publication types: ${article.pubTypes.join(", ")}; MeSH: ${article.mesh.slice(0,15).join(", ")}. Source supplied: ${source}.`:`Source supplied: ${source}.`;
+  const meta=article?`PubMed record: PMID ${article.pmid}${article.pmc?", "+article.pmc:""}; journal ${article.journal}; published ${pubDate(article)}; publication types: ${article.pubTypes.join(", ")}; MeSH: ${article.mesh.slice(0,15).join(", ")}. Source supplied: ${source}.${noticeOf(article)==="retracted"?" THIS PAPER HAS BEEN RETRACTED: say so first in the bottom line, and do not recommend acting on its findings.":noticeOf(article)==="concern"?" The journal has published an EXPRESSION OF CONCERN about this paper: say so in the bottom line.":""}`:`Source supplied: ${source}.`;
   onProgress?.(source==="full text"?"Gemini is reading the full paper…":"Gemini is reading the abstract…");
   /* ~150k characters keeps a long paper well inside the free tier's per-minute token allowance */
   const text=await gemini(APPRAISE+"\n\n"+meta+(images?.length?`\n\nThe attached ${images.length} image(s) are photos of the paper's pages.`:"")+(body?"\n\nPAPER TEXT:\n"+body.slice(0,150000):""),true,images);
@@ -1117,5 +1152,6 @@ function renderPending(){
   addEventListener("resize",()=>{if(document.body.classList.contains("split")||document.body.classList.contains("msplit"))setTopH()});
   syncNow();
   renderPending();
+  setTimeout(checkLibraryNotices,4000);
   if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r=>r.update()).catch(()=>{});
 })();
