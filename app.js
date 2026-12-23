@@ -280,6 +280,11 @@ const PRESETS={
 };
 /* glaucoma and optic-nerve papers mention "retinal"/"macular" (RNFL, GCIPL) in abstracts and even titles; keep them out of the retina feeds, but keep neovascular glaucoma */
 const NOT_RETINA=' NOT ((glaucoma[ti] OR glaucomatous[ti] OR "ocular hypertension"[ti] OR "ocular hypertensive"[ti] OR "optic neuropathy"[ti] OR "optic disc"[ti] OR "optic nerve head"[ti]) NOT "neovascular glaucoma"[ti])';
+/* neuro-ophthalmology that only mentions the retina: optic neuritis and the like always go; the rest stay if the title is about the retina */
+const NOT_NEURO=' NOT ("optic neuritis"[ti] OR "myelin oligodendrocyte"[ti] OR MOGAD[ti] OR neuromyelitis[ti] OR "multiple sclerosis"[ti] OR "intracranial hypertension"[ti] OR papilledema[ti] OR papilloedema[ti])'
+  +' NOT ((neuro-ophthalmic[ti] OR neuro-ophthalmology[ti] OR "visual cortex"[ti] OR "cortical atrophy"[ti] OR chiasm[ti] OR chiasmal[ti] OR achiasma[ti] OR hemianopia[ti] OR nystagmus[ti] OR "myasthenia gravis"[ti] OR NAION[ti] OR "optic nerve"[ti] OR "optic atrophy"[ti] OR "optic neuropathies"[ti]) NOT (retina[ti] OR retinal[ti] OR macular[ti] OR retinopathy[ti] OR choroidal[ti] OR vitreoretinal[ti]))';
+/* short-sightedness control in children; high-myopia retina papers stay */
+const NOT_MYOPIA=' NOT (("myopia management"[ti] OR "myopia control"[ti] OR "myopia progression"[ti] OR "models of myopia"[ti] OR "red light"[ti] OR orthokeratology[ti]) NOT (retina[ti] OR retinal[ti] OR macular[ti] OR maculopathy[ti] OR choroidal[ti]))';
 const EXCLUDE_GLAUCOMA=new Set(["retina","imaging"]);
 /* uveitis has its own topic and tab, so keep it out of the general retina feed */
 const NOT_UVEITIS=' NOT (uveitis[ti] OR uveitic[ti] OR scleritis[ti] OR choroiditis[ti] OR chorioretinitis[ti] OR retinochoroiditis[ti] OR "retinal necrosis"[ti] OR "retinal vasculitis"[ti] OR "Behcet"[ti] OR "Vogt-Koyanagi"[ti] OR birdshot[ti] OR "white dot"[ti] OR toxoplasm*[ti] OR "ocular inflammation"[ti] OR "ocular tuberculosis"[ti] OR "ocular syphilis"[ti] OR "Ocul Immunol Inflamm"[ta])';
@@ -314,7 +319,7 @@ function idQuery(text){const t=text.trim();
 function buildQuery(){
   const idq=idQuery($("#fq").value);isIdLookup=!!idq;if(idq)return idq;
   const free=$("#fq").value.trim();
-  const parts=[free?`(${free})`:"("+PRESETS[preset][1]+(EXCLUDE_GLAUCOMA.has(preset)?NOT_RETINA:"")+(preset==="retina"?NOT_UVEITIS+NOT_ANTERIOR:"")+")"];
+  const parts=[free?`(${free})`:"("+PRESETS[preset][1]+(EXCLUDE_GLAUCOMA.has(preset)?NOT_RETINA+NOT_NEURO:"")+(preset==="retina"?NOT_UVEITIS+NOT_ANTERIOR+NOT_MYOPIA:"")+")"];
   const t=$("#ftype").value;if(t)parts.push(TYPES[t]);
   if($("#fjournals").checked)parts.push(JOURNALS);
   return parts.join(" AND ")+NOISE;
@@ -1135,6 +1140,21 @@ function renderPending(){
         el("button",{class:"btn ghost",type:"button",onclick:()=>{setPending({pmid},false);renderPending()}},"Dismiss"))));
   }
 }
+
+/* ---------- new version check ----------
+   Android keeps the app open for days, so it can miss an update. On opening and on coming back, compare with the version online
+   and offer "Update now". VERSION must equal the number in sw.js's CACHE. */
+const VERSION=12;
+$("#version").textContent="App version "+VERSION+".";
+let updAt=0;
+async function checkUpdate(){
+  if(!navigator.onLine||Date.now()-updAt<60000||$(".updbar"))return;updAt=Date.now();
+  try{const m=(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/retina-appraiser-v(\d+)/);
+    if(m&&Number(m[1])>VERSION&&!$(".updbar"))document.body.append(el("div",{class:"updbar",role:"status"},el("span",{text:"A new version is ready."}),el("button",{class:"btn",type:"button",onclick:()=>location.reload()},"Update now")))
+  }catch{}
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkUpdate()});
+checkUpdate();
 
 /* ---------- boot ---------- */
 (async()=>{

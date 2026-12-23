@@ -176,6 +176,7 @@ textarea{min-height:4.5rem;resize:vertical;font:.92rem/1.5 var(--read)}
 .upload{border-top:1px solid var(--rule);padding-top:12px}
 .upload summary{cursor:pointer;color:var(--navy);font-weight:600;font-size:.9rem;padding:12px 0}
 .upload .form{margin-top:10px}
+.updbar{position:fixed;left:0;right:0;bottom:0;z-index:19;display:flex;gap:12px;align-items:center;justify-content:center;background:var(--sheet);color:var(--ink);border-top:2px solid var(--rust);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));font:500 .95rem var(--ui)}
 .toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:9px 16px;border-radius:8px;font-size:.88rem;z-index:20;max-width:calc(100% - 32px)}
 .guide{font-size:.88rem;color:var(--muted);line-height:1.55;margin:0}
 .guide b{color:var(--ink)}
@@ -407,11 +408,12 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
       </div>
       <div class="status" id="libstatus" aria-live="polite"></div>
       <p class="note" id="libcount"></p>
+      <p class="note" id="version"></p>
     </div>
   </section>
 
 </div></main>
 
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
