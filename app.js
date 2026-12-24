@@ -334,16 +334,18 @@ async function runSearch(more=false){
   const q=buildQuery();saveState();
   if(!more){resStart=0;results=[];lastQuery=q;renderResults(true)}
   $("#fcount").textContent="Searching PubMed…";$("#morewrap").hidden=true;
-  const p=new URLSearchParams({db:"pubmed",retmode:"json",retmax:"20",retstart:String(resStart),sort:$("#fsort").value==="relevance"?"relevance":"pub_date",term:q,tool:"retina-appraiser"});
+  const p=new URLSearchParams({db:"pubmed",retmode:"json",retmax:"20",retstart:String(resStart),term:q,tool:"retina-appraiser"});
+  /* no sort = most recently added to PubMed first. Never sort by pub_date: journals date issues months ahead, so the same papers sat on top for weeks */
+  if($("#fsort").value==="relevance")p.set("sort","relevance");
   const days=$("#fdate").value;
   if(days&&!isIdLookup){p.set("datetype","edat");p.set("mindate",ymd(new Date(Date.now()-days*864e5)));p.set("maxdate",ymd(new Date()))}
   try{
     const s=await getJSON(EU+"esearch.fcgi?"+p);
     const ids=arr(s.esearchresult?.idlist);resTotal=Number(s.esearchresult?.count)||0;
     if(lastQuery!==q)return;
-    if(ids.length){const arts=await fetchArticles(ids);results=results.concat(arts.filter(a=>!a.pubTypes.some(t=>NOISE_TYPES.test(t))))}
+    if(ids.length){const arts=await fetchArticles(ids);const fresh=arts.filter(a=>!a.pubTypes.some(t=>NOISE_TYPES.test(t)));markSeen(fresh);results=results.concat(fresh)}
     resStart+=ids.length;
-    $("#fcount").textContent=isIdLookup?(resTotal?"Found that paper on PubMed.":"No PubMed paper with that PMID or DOI. Check it, or upload the PDF below."):resTotal?`${resTotal.toLocaleString("en-GB")} papers on PubMed · ${$("#fsort").value==="relevance"?"best match first":"newest first"} · letters & editorials hidden`:"No papers found. Try Any time, untick major journals, or change the words.";
+    $("#fcount").textContent=isIdLookup?(resTotal?"Found that paper on PubMed.":"No PubMed paper with that PMID or DOI. Check it, or upload the PDF below."):resTotal?`${resTotal.toLocaleString("en-GB")} papers on PubMed · ${$("#fsort").value==="relevance"?"best match first":"latest added first"} · letters & editorials hidden`:"No papers found. Try Any time, untick major journals, or change the words.";
     $("#morewrap").hidden=!(resStart<resTotal);
     renderResults();
   }catch(e){$("#fcount").textContent=navigator.onLine?"PubMed didn't answer. Check the search words and try again.":"You're offline. Your library still works; searching needs the internet.";renderResults()}
@@ -364,7 +366,8 @@ async function fetchArticles(ids){
     const month=tx("Article Journal PubDate Month");
     const refs=[...a.querySelectorAll("CommentsCorrectionsList > CommentsCorrections")].map(n=>n.getAttribute("RefType"));
     notices[pmid]=refs.includes("RetractionIn")||[...a.querySelectorAll("PublicationTypeList > PublicationType")].some(n=>n.textContent.trim()==="Retracted Publication")?"retracted":refs.includes("ExpressionOfConcernIn")?"concern":"";
-    byId[pmid]={pmid,pmc:idOf("pmc"),doi:idOf("doi"),title:tx("ArticleTitle"),journal:tx("Journal > Title"),journalAbbr:tx("Journal > ISOAbbreviation"),year,month,
+    const en=a.querySelector('PubMedPubDate[PubStatus="entrez"]'),added=en?new Date(+tx("Year",en),+tx("Month",en)-1,+tx("Day",en)).getTime():0;
+    byId[pmid]={pmid,added,pmc:idOf("pmc"),doi:idOf("doi"),title:tx("ArticleTitle"),journal:tx("Journal > Title"),journalAbbr:tx("Journal > ISOAbbreviation"),year,month,
       authors,authorShort:authors.length?authors[0]+(authors.length>1?" et al.":""):"",
       abstract:parts.map(p=>(p.label?p.label+": ":"")+p.text).join("\n\n"),abstractParts:parts,
       pubTypes:[...a.querySelectorAll("PublicationTypeList > PublicationType")].map(n=>n.textContent.trim()),
@@ -395,6 +398,13 @@ async function fetchFullText(a){
   }catch{return ""}
 }
 
+/* which papers she has been shown before, so ones she hasn't get a "New" tag (for 12 hours). The very first run tags nothing. */
+function markSeen(list){const now=Date.now(),old=store.get("seen",null),m={};
+  for(const[k,t]of Object.entries(old||{}))if(now-t<120*864e5)m[k]=t;
+  for(const a of list)if(!(a.pmid in m))m[a.pmid]=old?now:now-864e5;
+  store.set("seen",m)}
+const isNew=a=>Date.now()-(store.get("seen",{})[a.pmid]||0)<432e5;
+const addedText=a=>a.added?"added "+new Date(a.added).toLocaleDateString("en-GB",{day:"numeric",month:"short"}):"";
 function pubDate(a){return [a.month,a.year].filter(Boolean).join(" ")}
 /* PubMed adds trial / review labels weeks late, so a new paper's own title is used until then */
 const REVIEW_TITLE=/systematic review|meta-?analy/i,TRIAL_TITLE=/\brandomi[sz]ed\b|\bclinical trial\b|\bphase (?:[1-4]|I{1,3}|IV)(?:[ab]|\/[1-4]|\/I{1,3})?\b/i,NOT_TRIAL_TITLE=/non-?randomi[sz]ed|mendelian|protocol/i;
@@ -419,9 +429,9 @@ function renderResults(loading){
     act.append(el("a",{class:"linkbtn",href:"https://pubmed.ncbi.nlm.nih.gov/"+a.pmid+"/",target:"_blank",rel:"noopener",text:"PubMed"}));
     if(a.pmc)act.append(el("a",{class:"linkbtn",href:"https://pmc.ncbi.nlm.nih.gov/articles/"+a.pmc+"/",target:"_blank",rel:"noopener",text:"Full text"}));
     box.append(el("article",{class:"res"},
-      el("div",{class:"row"},noticePill(a),el("span",{class:"pill type",text:shownType(a)}),a.pmc?el("span",{class:"pill free",text:"free full text"}):null),
+      el("div",{class:"row"},noticePill(a),isNew(a)?el("span",{class:"pill new",text:"New"}):null,el("span",{class:"pill type",text:shownType(a)}),a.pmc?el("span",{class:"pill free",text:"free full text"}):null),
       el("h3",{text:a.title||"Untitled"}),noticeBox(a),
-      el("div",{class:"meta",text:[a.authorShort,a.journalAbbr||a.journal,pubDate(a)].filter(Boolean).join(" · ")}),
+      el("div",{class:"meta",text:[a.authorShort,a.journalAbbr||a.journal,pubDate(a),addedText(a)].filter(Boolean).join(" · ")}),
       abs,a.abstract?el("button",{class:"linkbtn",type:"button",onclick:e=>{abs.classList.toggle("open");e.target.textContent=abs.classList.contains("open")?"Less":"Read abstract"}},"Read abstract"):null,act,
       errs[a.pmid]?el("p",{class:"err",role:"alert",text:errs[a.pmid]}):null));
   }
@@ -1144,7 +1154,7 @@ function renderPending(){
 /* ---------- new version check ----------
    Android keeps the app open for days, so it can miss an update. On opening and on coming back, compare with the version online
    and offer "Update now". VERSION must equal the number in sw.js's CACHE. */
-const VERSION=12;
+const VERSION=13;
 $("#version").textContent="App version "+VERSION+".";
 let updAt=0;
 async function checkUpdate(){
